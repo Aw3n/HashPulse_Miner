@@ -219,7 +219,7 @@ Définit un nom de worker personnalisé pour identifier votre rig sur le pool.
 | `--address <ADDR>` | Adresse wallet du coin miné, pour recevoir les récompenses | **Obligatoire** |
 | `--coin <NOM>` | Coin à miner : `xelis`, `dragonx`, `parano1d`, `blocknet`, `firo`, `kerrigan` | déduit de l'adresse |
 | `--worker <NAME>` | Nom du worker visible sur le pool | `worker1` |
-| `--threads <N>` | Nombre de threads CPU pour le minage | auto (nb cœurs ; Blocknet : cœurs physiques +1 SMT, borné par la RAM ; Kerrigan CPU-seul : cœurs physiques, 4 GiB réservés à l'OS ; Kerrigan `--gpu` : ~1/8 des cœurs) |
+| `--threads <N>` | Nombre de threads CPU pour le minage | auto (nb cœurs logiques, en priorité arrière-plan pour Xelis ; Blocknet : cœurs physiques +1 SMT, borné par la RAM ; Kerrigan CPU-seul : cœurs physiques, 4 GiB réservés à l'OS ; Kerrigan `--gpu` : ~1/8 des cœurs) |
 | `--gpu` | Ajoute le GPU OpenCL au CPU (hybride) ; le CPU continue par défaut | désactivé |
 | `--no-cpu` | Éteint le minage CPU (seul mode « GPU seul ») | CPU actif |
 | `--gpu-ids <IDS>` | IDs des GPU à utiliser (séparés par virgule) | `0` |
@@ -472,6 +472,11 @@ la courbe débit / occupation du kernel actuel :
 | 2560 | ~1048 H/s | +11 % |
 | 2944 | ~1077 H/s | +3 % (plafond d'allocation de la carte) |
 
+### Stabilité du bureau (anti-gel)
+
+- **Threads CPU** : sous Xelis ils tournent en **priorité arrière-plan** (Windows `THREAD_MODE_BACKGROUND_BEGIN`, repli priorité inférieure ; Linux nice +10). Au repos le hashrate est le même ; dès qu'un programme du bureau demande du CPU, il passe devant. Chaque thread garde quand même son cœur logique : pour laisser plus de marge, `--threads 12` (ou `--eco`, un quart des cœurs) rend des cœurs au bureau au prix du hashrate correspondant.
+- **GPU** : en `--gpu`, la carte reste occupée en continu et le pilote Windows la partage à peu près moitié/moitié avec tout autre programme qui en a besoin (le hashrate GPU tombe alors d'autant). `--gpu-intensity` réduit la VRAM utilisée (tableau ci-dessus), pas cette occupation.
+
 ### Tester la détection GPU
 
 ```powershell
@@ -488,8 +493,8 @@ Au démarrage, HashPulse détecte et liste tous les GPU OpenCL disponibles avec 
 
 | Binaire | Identité | `file` | `ldd` | `grep -ac OpenCL` |
 |---|---|---|---|---|
-| `HashPulse-linux-x86_64` | 4 872 248 o, sha256 `89243608c08b…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
-| `HashPulse-linux-x86_64-gpu` | 5 494 688 o, sha256 `5e08ec547fa1…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
+| `HashPulse-linux-x86_64` | 5 034 744 o, sha256 `015ace989f0c…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
+| `HashPulse-linux-x86_64-gpu` | 5 691 616 o, sha256 `525a47e55a1f…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
 
 `grep -ac OpenCL` compte des lignes, pas des occurrences : les 2 du binaire CPU sont les littéraux
 de la bannière hybride Blocknet (« OpenCL lanes »), pas du code GPU — `ldd` n'y liste aucune
