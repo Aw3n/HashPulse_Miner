@@ -108,9 +108,18 @@ HashPulse.exe --coin dragonx --pool stratum+tcp://pool.dragonx.is:3433 --address
 ```
 
 `--coin` est facultatif : une adresse `zs1…` désigne DragonX à elle seule. `:3433` pour les
-petites rigs, `:3434` au-delà de 10 kH/s. RandomX rend ~10 H/s par thread, et la RAM suit mal :
-266 MiB resident pour un thread, 281 MiB pour huit (~2 MiB par thread, le cache d'époque de
-256 MiB étant partagé). HashPulse réduit `--threads` si la RAM libre ne couvre pas le cache.
+petites rigs, `:3434` au-delà de 10 kH/s. En mode léger (par défaut), un thread rend ~18 H/s et
+seize threads ~170 H/s sur un Ryzen 7 5700X ; la RAM reste sous 300 Mo quel que soit le nombre de
+threads (un seul cache d'époque de 256 MiB, partagé, ~2 MiB par thread). HashPulse réduit
+`--threads` si la RAM libre ne couvre pas le cache.
+
+`--randomx-mode fast` ajoute un dataset de 2,3 GiB par époque et rend environ six fois plus
+(~800 H/s à 8 threads, ~1 000 H/s à 16 sur le même CPU) pour 2,6 GiB de RAM ; le mineur reste
+en mode léger si la RAM libre ne suffit pas.
+
+```powershell
+HashPulse.exe --coin dragonx --pool stratum+tcp://pool.dragonx.is:3433 --address VOTRE_ADRESSE_DRAGONX --randomx-mode fast --threads 8
+```
 
 ### Pool Mining — Blocknet (BNTPool)
 
@@ -227,6 +236,7 @@ Définit un nom de worker personnalisé pour identifier votre rig sur le pool.
 | `--dev-fee <PERCENT>` | Pourcentage de la dev tax (minage pour le développeur) | `1.0` |
 | `--user-agent <NAME>` | User-agent du mineur (certains pools exigent un nom whitelisté, ex : `rigel/1.4.5` pour GrandPool) | `HashPulse/2.0.0` |
 | `--password <PASS>` | Mot de passe Stratum, transmis tel quel (utilisé par les multipools) ; les pools Kerrigan listés acceptent n'importe lequel | `x` |
+| `--randomx-mode <M>` | DragonX : `light` (défaut, 256 MiB) ou `fast` (dataset de 2,3 GiB, ~6x le débit ; repli en `light` si la RAM libre ne suffit pas) | `light` |
 | `--no-ssl-verify` | Accepte n'importe quel certificat TLS (pools Parano1d auto-signés, ex : LPRoute) | vérification activée |
 | `--api-token <HEX>` | Jeton de l'API HTTP du core Blocknet | lu dans `api.cookie` |
 | `--api-cookie <CHEMIN>` | Fichier `api.cookie` du core, si le nœud n'est pas à l'emplacement par défaut | répertoire du nœud |
@@ -276,7 +286,9 @@ Le réseau DragonX se mine en CPU (RandomX est volontairement réfractaire aux G
 | BTC3Forge | global | `stratum+tcp://btc3forge.com:3335` |
 
 Le minage solo DragonX n'est pas implémenté : un nœud DRGX ne fournit rien à interroger
-pour un mineur CPU, il faut passer par `--pool`.
+pour un mineur CPU, il faut passer par `--pool`. Les threads RandomX tournent en priorité
+arrière-plan et utilisent les grandes pages quand le système les permet ; `--randomx-mode fast`
+échange 2,3 GiB de RAM contre six fois le débit (voir Pool Mining ci-dessus).
 
 ### Parano1d (Poseidon2b)
 
