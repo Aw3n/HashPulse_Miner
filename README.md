@@ -148,7 +148,8 @@ Zecnero est un RandomX v1 d'amont dont le seul écart est le sel Argon2d qui ini
 cache : la géométrie mémoire est donc celle de DragonX — 256 MiB de cache partagé par époque
 et ~2 MiB par thread en mode léger, plus le dataset de 2,3 GiB de `--randomx-mode fast` (avec
 le même repli en mode léger si la RAM libre ne couvre pas 2,6 GiB). Le port TLS 3334 sert un
-certificat auto-signé dont l'empreinte publiée est intégrée au mineur, donc la vérification
+certificat auto-signé dont le DER publié est intégré au mineur et comparé octet à octet au certificat
+présenté, donc la vérification
 reste active et `--no-ssl-verify` n'est pas nécessaire. Le même pool en clair sur
 `stratum+tcp://stratum.zecnero.org:3333` ; en solo, `zecnero-bridge` — le pont du projet, tenu à
 côté de `zecnerod` — parle le même dialecte stratum sur `127.0.0.1:3333`.
@@ -481,11 +482,14 @@ ne comptent pas : une chaîne à ~75 s par bloc peut laisser la liaison muette d
 Le mineur envoie donc un keepalive identifié au bout de 60 s de silence, la pool n'y répondant que
 si la requête porte un `id` numérique.
 
-`stratum.zecnero.org:3334` sert un certificat auto-signé (CA:TRUE, ECDSA P-256, sans chaîne d'AC),
-que les racines webpki refusent. Son empreinte SHA-256 publiée par le projet (`7b900823…`) est
-ancrée comme racine supplémentaire : la vérification reste active — nom d'hôte, fenêtre de
-validité, signature du handshake — au lieu de basculer sur `--no-ssl-verify`, qui serait du TLS sans
-authentification. Une rotation du certificat échoue bruyamment plutôt que de dé-authentifier la
+`stratum.zecnero.org:3334` sert un certificat auto-signé **marqué `CA:TRUE`** (ECDSA P-256, sans
+chaîne d'AC) : webpki interdit à une CA de jouer le leaf, et l'ajouter au magasin de racines n'y
+change rien — c'est `CaUsedAsEndEntity`. L'empreinte SHA-256 publiée par le projet (`7b900823…`) sert
+donc à comparer le **leaf** : le DER intégré est vérifié octet à octet contre le certificat présenté,
+et la signature du handshake contre la clé épinglée — le certificat étant public, c'est elle qui prouve
+qui est en face. C'est le contrat de `xmrig --tls-fingerprint`, et il laisse la vérification active au
+lieu de basculer sur `--no-ssl-verify`, qui serait du TLS sans authentification. Une rotation du
+certificat échoue bruyamment, en nommant les deux empreintes, plutôt que de dé-authentifier la
 session en silence.
 
 **`rx/zecnero2` est refusé nommément.** C'est le RandomX v2 de la version à venir du pont — 384
@@ -588,13 +592,19 @@ Au démarrage, HashPulse détecte et liste tous les GPU OpenCL disponibles avec 
 
 | Binaire | Identité | `file` | `ldd` | `grep -ac OpenCL` |
 |---|---|---|---|---|
-| `HashPulse-linux-x86_64` | 5 247 720 o, sha256 `a021498d679c…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
-| `HashPulse-linux-x86_64-gpu` | 5 924 912 o, sha256 `9d955dc67d2a…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
+| `HashPulse-linux-x86_64` | 5 257 832 o, sha256 `3e043cfd77c7…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
+| `HashPulse-linux-x86_64-gpu` | 5 931 008 o, sha256 `f7dc6a1a9884…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
 
 Les deux portent le moteur Zecnero : `grep -ac 'rx/zecnero'` = 5 et `stratum.zecnero.org` = 4 sur
 chacun, la cible musl étant statique donc sans aucune dépendance nouvelle. Le lien ELF exige que la
 copie Zecnero de RandomX renomme aussi `cpuid` — sous MSVC c'est une macro, sous Linux une fonction
 définie par les deux archives (voir `randomx-sys/build.rs`).
+
+Ces deux identités datent de la passe qui a corrigé l'épinglage TLS du pool : le DER publié est
+désormais comparé octet à octet au certificat présenté — et sert de clé de vérification —, au lieu
+d'être ajouté comme une racine de plus, ce que le certificat `CA:TRUE` du pool refusait. La paire
+précédente, `a021498d679c…` et `9d955dc67d2a…`, ne pouvait pas ouvrir de session sur
+`stratum.zecnero.org:3334`.
 
 `grep -ac OpenCL` compte des lignes, pas des occurrences : les 2 du binaire CPU sont les littéraux
 de la bannière hybride Blocknet (« OpenCL lanes »), pas du code GPU — `ldd` n'y liste aucune
