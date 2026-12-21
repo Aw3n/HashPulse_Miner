@@ -146,8 +146,11 @@ HashPulse.exe --coin zecnero --pool stratum+ssl://stratum.zecnero.org:3334 --add
 
 Zecnero est un RandomX v1 d'amont dont le seul écart est le sel Argon2d qui initialise le
 cache : la géométrie mémoire est donc celle de DragonX — 256 MiB de cache partagé par époque
-et ~2 MiB par thread en mode léger, plus le dataset de 2,3 GiB de `--randomx-mode fast` (avec
-le même repli en mode léger si la RAM libre ne couvre pas 2,6 GiB). Le port TLS 3334 sert un
+et ~2 MiB par thread en mode léger, plus le dataset de 2,3 GiB du mode fast, **qui est le
+défaut ici** : mesuré sur la machine de référence (8 cœurs / 16 threads, JIT, grandes pages),
+4 threads passent de ~300 H/s en léger à ~2 900 H/s en fast et 16 threads de ~760 à ~4 570 H/s.
+`--randomx-mode light` revient au cache seul, et le repli en mode léger reste automatique si la
+RAM libre ne couvre pas 2,6 GiB. Le port TLS 3334 sert un
 certificat auto-signé dont le DER publié est intégré au mineur et comparé octet à octet au certificat
 présenté, donc la vérification
 reste active et `--no-ssl-verify` n'est pas nécessaire. Le même pool en clair sur
@@ -256,7 +259,7 @@ Définit un nom de worker personnalisé pour identifier votre rig sur le pool.
 | `--dev-fee <PERCENT>` | Pourcentage de la dev tax (minage pour le développeur) | `1.0` |
 | `--user-agent <NAME>` | User-agent du mineur (certains pools exigent un nom whitelisté, ex : `rigel/1.4.5` pour GrandPool) | `HashPulse/2.0.0` |
 | `--password <PASS>` | Mot de passe Stratum, transmis tel quel (utilisé par les multipools) ; les pools Kerrigan listés acceptent n'importe lequel | `x` |
-| `--randomx-mode <M>` | DragonX et Zecnero : `light` (défaut, 256 MiB) ou `fast` (dataset de 2,3 GiB, ~6x le débit ; repli en `light` si la RAM libre ne suffit pas) | `light` |
+| `--randomx-mode <M>` | DragonX et Zecnero : `light` (cache de 256 MiB) ou `fast` (dataset de 2,3 GiB, 6x à 10x le débit ; repli en `light` si la RAM libre ne suffit pas) | `fast` pour Zecnero, `light` pour DragonX |
 | `--no-ssl-verify` | Accepte n'importe quel certificat TLS (pools Parano1d auto-signés, ex : LPRoute) | vérification activée |
 | `--api-token <HEX>` | Jeton de l'API HTTP du core Blocknet | lu dans `api.cookie` |
 | `--api-cookie <CHEMIN>` | Fichier `api.cookie` du core, si le nœud n'est pas à l'emplacement par défaut | répertoire du nœud |
@@ -459,9 +462,10 @@ archive `zcrx_` (168 symboles renommés, sel imposé à la compilation) pour `rx
 17/17 vecteurs `randomx-vectors` de `rx/zecnero` (`randomx-sys/tests/zecnero_vectors.rs`) et 19/19 cas
 publés de `vectors-v2.json`, digests et engagements (`randomx-sys/tests/zecnero_v2_vectors.rs`), modes
 JIT et interprété. La géométrie mémoire en découle, identique à DragonX :
-256 MiB de cache partagés par époque, ~2 MiB de scratchpad par thread, dataset de 2,3 GiB avec
-`--randomx-mode fast` et son repli en mode léger si la RAM libre ne couvre pas 2,6 GiB. Les threads
-tournent en priorité arrière-plan. `RANDOMX_FLAG_V2` ne change que le programme exécuté par la VM, pas
+256 MiB de cache partagés par époque, ~2 MiB de scratchpad par thread, et le dataset de 2,3 GiB du
+mode fast, défaut de Zecnero, dont le repli en mode léger si la RAM libre ne couvre pas 2,6 GiB.
+Les threads tournent en priorité arrière-plan : mesuré, cela coûte ~6 % de débit en fast et un écart
+non reproductible en léger (−7 % puis −0,6 % sur deux passes). `RANDOMX_FLAG_V2` ne change que le programme exécuté par la VM, pas
 l'Argon2 qui construit le cache : **une seule table de clés sert les deux algorithmes**, et offrir les
 deux au pool ne coûte ni mémoire ni temps d'époque.
 
@@ -604,8 +608,8 @@ Au démarrage, HashPulse détecte et liste tous les GPU OpenCL disponibles avec 
 
 | Binaire | Identité | `file` | `ldd` | `grep -ac OpenCL` |
 |---|---|---|---|---|
-| `HashPulse-linux-x86_64` | 5 262 616 o, sha256 `15d4d3d6b831…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
-| `HashPulse-linux-x86_64-gpu` | 5 943 904 o, sha256 `f6ba375f1954…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0, GLIBC max **2.17** | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
+| `HashPulse-linux-x86_64` | 5 262 552 o, sha256 `fb30bb88d0a2…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
+| `HashPulse-linux-x86_64-gpu` | 5 943 968 o, sha256 `752da699fa98…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0, GLIBC max **2.17** | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
 
 Les deux portent le moteur Zecnero des deux algorithmes : `grep -ac 'rx/zecnero'` = 3 dont
 `rx/zecnero2` = 2, `stratum.zecnero.org` = 4, `zcrx2_randomx` = 1 sur chacun, la cible musl étant
