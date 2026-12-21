@@ -16,7 +16,7 @@ HashPulse est un mineur performant supportant à la fois le **CPU** et le **GPU 
 | Blocknet (`--coin blocknet`, `bnt`) | Argon2id (2 GiB) | base58, 64 ou 68 octets décodés | disponible (CPU & GPU) |
 | Firo (`--coin firo`, `xpm`) | FiroPoW (ProgPoW 0.9.4, programmes d'un bloc) | base58check `a…` (mainnet) ou `t…` (testnet), 34 caractères | disponible (CPU) |
 | Kerrigan (`--coin kerrigan`, `krgn`) | Equihash 192,7 (BLAKE2b personnalisé « kerrigan ») | base58check `K…`, 34 caractères | disponible (CPU & GPU hybride) |
-| Zecnero (`--coin zecnero`, `zmr`) | RandomX v1, sel Argon2d `ZecneroRX\x01` | adresse unifiée bech32m `nu1…` | disponible (CPU) |
+| Zecnero (`--coin zecnero`, `zmr`) | RandomX `rx/zecnero2` (v2.0.1) et `rx/zecnero`, sel Argon2d `ZecneroRX\x01` | adresse unifiée bech32m `nu1…` | disponible (CPU) |
 
 Sans `--coin`, le coin est déduit du format de l'adresse. Quand le moteur de hash d'un coin n'est pas
 intégré, HashPulse refuse de démarrer au lieu de soumettre des parts invalides à un pool.
@@ -453,22 +453,26 @@ de Monero (`PROGRAM_SIZE` 256, 3 itérations Argon2, 8 programmes chaînés de 2
 change que la chaîne Argon2d qui initialise le cache : `ZecneroRX\x01` au lieu de `RandomX\x03`.
 C'est trop peu pour un fork et trop pour un argument de runtime : une `randomx_cache` portant le sel
 d'un autre coin produit des hashs cohérents, un hashrate mesurable et des parts qu'aucun nœud
-n'accepte. HashPulse compile donc l'arbre C deux fois dans le même exécutable — seconde archive
-préfixée `zcrx_`, 168 symboles renommés, sel imposé à la compilation — et la porte est bit-exact :
-17/17 vecteurs `randomx-vectors` de `rx/zecnero`, modes JIT et interprété
-(`randomx-sys/tests/zecnero_vectors.rs`). La géométrie mémoire en découle, identique à DragonX :
+n'accepte. HashPulse compile donc l'arbre C trois fois dans le même exécutable — archive DragonX,
+archive `zcrx_` (168 symboles renommés, sel imposé à la compilation) pour `rx/zecnero`, archive
+`zcrx2_` (RandomX 2.0.1, 254 symboles) pour `rx/zecnero2` — et la porte est bit-exact des deux côtés :
+17/17 vecteurs `randomx-vectors` de `rx/zecnero` (`randomx-sys/tests/zecnero_vectors.rs`) et 19/19 cas
+publés de `vectors-v2.json`, digests et engagements (`randomx-sys/tests/zecnero_v2_vectors.rs`), modes
+JIT et interprété. La géométrie mémoire en découle, identique à DragonX :
 256 MiB de cache partagés par époque, ~2 MiB de scratchpad par thread, dataset de 2,3 GiB avec
 `--randomx-mode fast` et son repli en mode léger si la RAM libre ne couvre pas 2,6 GiB. Les threads
-tournent en priorité arrière-plan.
+tournent en priorité arrière-plan. `RANDOMX_FLAG_V2` ne change que le programme exécuté par la VM, pas
+l'Argon2 qui construit le cache : **une seule table de clés sert les deux algorithmes**, et offrir les
+deux au pool ne coûte ni mémoire ni temps d'époque.
 
 **Le contrat stratum est celui du pont de référence** (`zecnero-bridge`, MIT) :
 `login{login,pass,agent,rigid,algo}` répond `{id,job,status,extensions}`, puis
 `job{job_id,algo,blob,target,seed_hash,height}` et
-`submit{id,job_id,nonce,result,algo}`. Le blob fait exactement 140 octets — le POW input du bloc,
+`submit{id,job_id,nonce,result,[commitment],algo}`. Le blob fait exactement 140 octets — le POW input du bloc,
 pas l'en-tête de 141 — et se partage entre le pool, qui tient les 108 premiers dont les 28
 d'`extraNonce`, et le mineur, qui tient les 4 du nonce : un `submit` portant 32 octets de nonce
 comme sur Monero et DragonX est une `Malformed share`. Le `result` est le digest dans son ordre
-naturel, non inversé.
+naturel, non inversé, sous `rx/zecnero` ; sous `rx/zecnero2` c'est l'engagement (voir plus bas).
 
 La `target` d'un job n'est pas une cible 256 bits : ce sont les 8 octets de poids fort écrits en
 little-endian. Le pont juge la part sur les 256 bits complets, inclusivement
@@ -492,10 +496,18 @@ lieu de basculer sur `--no-ssl-verify`, qui serait du TLS sans authentification.
 certificat échoue bruyamment, en nommant les deux empreintes, plutôt que de dé-authentifier la
 session en silence.
 
-**`rx/zecnero2` est refusé nommément.** C'est le RandomX v2 de la version à venir du pont — 384
-instructions, tweaks, et un `commitment` BLAKE2b par part — pas ce que paie le pool officiel
-aujourd'hui. Miner cet algorithme avec ce build produirait des parts invalides, donc le job est
-rejeté à la lecture avec l'explication plutôt que accepté silencieusement.
+**`rx/zecnero2` est l'algorithme du pool depuis NU2.** Le bridge 0.2.0 est passé à RandomX v2 — 384
+instructions, tweaks AES/PREFETCH, et un `commitment` BLAKE2b par part — et `stratum.zecnero.org:3334`
+répond `error -1` (« your miner does not list it ») à un login qui n'énumère que `rx/zecnero` : la
+session meurt à la poignée de main, sans hashrate ni part. HashPulse propose donc
+`["rx/zecnero2", "rx/zecnero"]` — le v1 reste utile à un bridge pré-NU2 et au `zecnero-bridge` local —
+et hache selon le programme que le job nomme. Une part v2 est jugée sur l'engagement, BLAKE2b-256 du
+blob avec le digest en clé (~0,01 % du coût d'un hash, donc calculé sur le blob encore en vol de la
+boucle pipelinée, jamais sur le suivant) ; `submit` porte `result` = cet engagement et `commitment` =
+le digest brut. Les deux noms se lisent à l'envers du sens — c'est ce que fait `xmrig-zecnero`
+(`CpuWorker.cpp:357`, `zecnero_v2_test.cpp:1223`) — et les échanger ne rapporte que des
+`Invalid share`. Constaté live : `proofs/zecnero/pool_probe_v2.log`, login accepté sur 3334 **et**
+3333, job `algo=rx/zecnero2`, hauteur 11118.
 
 L'adresse est une adresse unifiée bech32m (ZIP-350, HRP `nu`) : HashPulse contrôle l'alphabet, le
 séparateur et le polymod, et refuse par leur nom les deux formes qu'un opérateur colle par erreur —
@@ -592,19 +604,21 @@ Au démarrage, HashPulse détecte et liste tous les GPU OpenCL disponibles avec 
 
 | Binaire | Identité | `file` | `ldd` | `grep -ac OpenCL` |
 |---|---|---|---|---|
-| `HashPulse-linux-x86_64` | 5 257 832 o, sha256 `3e043cfd77c7…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
-| `HashPulse-linux-x86_64-gpu` | 5 931 008 o, sha256 `f7dc6a1a9884…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
+| `HashPulse-linux-x86_64` | 5 262 616 o, sha256 `15d4d3d6b831…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
+| `HashPulse-linux-x86_64-gpu` | 5 943 904 o, sha256 `f6ba375f1954…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0, GLIBC max **2.17** | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
 
-Les deux portent le moteur Zecnero : `grep -ac 'rx/zecnero'` = 5 et `stratum.zecnero.org` = 4 sur
-chacun, la cible musl étant statique donc sans aucune dépendance nouvelle. Le lien ELF exige que la
+Les deux portent le moteur Zecnero des deux algorithmes : `grep -ac 'rx/zecnero'` = 3 dont
+`rx/zecnero2` = 2, `stratum.zecnero.org` = 4, `zcrx2_randomx` = 1 sur chacun, la cible musl étant
+statique donc sans aucune dépendance nouvelle. Le lien ELF exige que la
 copie Zecnero de RandomX renomme aussi `cpuid` — sous MSVC c'est une macro, sous Linux une fonction
 définie par les deux archives (voir `randomx-sys/build.rs`).
 
-Ces deux identités datent de la passe qui a corrigé l'épinglage TLS du pool : le DER publié est
-désormais comparé octet à octet au certificat présenté — et sert de clé de vérification —, au lieu
-d'être ajouté comme une racine de plus, ce que le certificat `CA:TRUE` du pool refusait. La paire
-précédente, `a021498d679c…` et `9d955dc67d2a…`, ne pouvait pas ouvrir de session sur
-`stratum.zecnero.org:3334`.
+Ces deux identités datent de la passe NU2 : le pool officiel ne mine plus que `rx/zecnero2` et
+refusait le login des builds précédents, qui ne listaient que `rx/zecnero` (session morte à la
+poignée de main, `error -1`). La paire d'avant, `3e043cfd77c7…` et `f7dc6a1a9884…`, porte la correction
+de l'épinglage TLS — le DER publié comparé octet à octet au certificat présenté, au lieu d'être ajouté
+comme une racine de plus — mais pas l'archive `zcrx2_`. La paire encore avant, `a021498d679c…` et
+`9d955dc67d2a…`, ne pouvait pas ouvrir de session sur `stratum.zecnero.org:3334` du tout.
 
 `grep -ac OpenCL` compte des lignes, pas des occurrences : les 2 du binaire CPU sont les littéraux
 de la bannière hybride Blocknet (« OpenCL lanes »), pas du code GPU — `ldd` n'y liste aucune
