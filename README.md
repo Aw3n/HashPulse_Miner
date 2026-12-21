@@ -1,6 +1,6 @@
 # HashPulse
 
-**Mineur Xelis, DragonX, Parano1d, Blocknet, Firo et Kerrigan — CPU & GPU (OpenCL)**
+**Mineur Xelis, DragonX, Parano1d, Blocknet, Firo, Kerrigan et Zecnero — CPU & GPU (OpenCL)**
 
 ![version](https://img.shields.io/badge/version-2.0.0-00c89b)
 ![support](https://img.shields.io/badge/CPU%20%2B%20GPU-00d4ff)
@@ -16,6 +16,7 @@ HashPulse est un mineur performant supportant à la fois le **CPU** et le **GPU 
 | Blocknet (`--coin blocknet`, `bnt`) | Argon2id (2 GiB) | base58, 64 ou 68 octets décodés | disponible (CPU & GPU) |
 | Firo (`--coin firo`, `xpm`) | FiroPoW (ProgPoW 0.9.4, programmes d'un bloc) | base58check `a…` (mainnet) ou `t…` (testnet), 34 caractères | disponible (CPU) |
 | Kerrigan (`--coin kerrigan`, `krgn`) | Equihash 192,7 (BLAKE2b personnalisé « kerrigan ») | base58check `K…`, 34 caractères | disponible (CPU & GPU hybride) |
+| Zecnero (`--coin zecnero`, `zmr`) | RandomX v1, sel Argon2d `ZecneroRX\x01` | adresse unifiée bech32m `nu1…` | disponible (CPU) |
 
 Sans `--coin`, le coin est déduit du format de l'adresse. Quand le moteur de hash d'un coin n'est pas
 intégré, HashPulse refuse de démarrer au lieu de soumettre des parts invalides à un pool.
@@ -137,6 +138,24 @@ Le solveur Equihash 192,7 tourne en CPU par défaut ; `--gpu` active le chemin h
 (arbre de Wagner sur le GPU, recréation des indices sur un petit pool CPU). Le mot de passe
 est libre sur les pools listés en [section 4](#kerrigan-equihash-1927).
 
+### Pool Mining — Zecnero (RandomX, sel Zecnero)
+
+```powershell
+HashPulse.exe --coin zecnero --pool stratum+ssl://stratum.zecnero.org:3334 --address VOTRE_ADRESSE_ZECNERO --worker rig_01
+```
+
+Zecnero est un RandomX v1 d'amont dont le seul écart est le sel Argon2d qui initialise le
+cache : la géométrie mémoire est donc celle de DragonX — 256 MiB de cache partagé par époque
+et ~2 MiB par thread en mode léger, plus le dataset de 2,3 GiB de `--randomx-mode fast` (avec
+le même repli en mode léger si la RAM libre ne couvre pas 2,6 GiB). Le port TLS 3334 sert un
+certificat auto-signé dont l'empreinte publiée est intégrée au mineur, donc la vérification
+reste active et `--no-ssl-verify` n'est pas nécessaire. Le même pool en clair sur
+`stratum+tcp://stratum.zecnero.org:3333` ; en solo, `zecnero-bridge` — le pont du projet, tenu à
+côté de `zecnerod` — parle le même dialecte stratum sur `127.0.0.1:3333`.
+
+`--coin` est facultatif : une adresse unifiée bech32m `nu1…` désigne Zecnero à elle seule. Une
+clé transparente `N1…` et une adresse testnet `nutest1…` sont refusées avant toute connexion.
+
 ### Pool Mining — Vipor (France)
 
 ```powershell
@@ -224,9 +243,9 @@ Définit un nom de worker personnalisé pour identifier votre rig sur le pool.
 | Option | Description | Défaut |
 |--------|-------------|--------|
 | `--daemon <URL>` | URL du daemon/nœud pour le solo mining : WebSocket (`ws://`/`wss://`) pour Xelis, API HTTP du core pour Blocknet, RPC HTTP de `firod` pour Firo | **Requis (solo)** |
-| `--pool <URL>` | URL du pool pour le pool mining : Stratum pour Xelis/DragonX/Parano1d/Firo/Kerrigan, lignes JSON pour Blocknet | **Requis (pool)** |
+| `--pool <URL>` | URL du pool pour le pool mining : Stratum pour Xelis/DragonX/Parano1d/Firo/Kerrigan/Zecnero, lignes JSON pour Blocknet | **Requis (pool)** |
 | `--address <ADDR>` | Adresse wallet du coin miné, pour recevoir les récompenses | **Obligatoire** |
-| `--coin <NOM>` | Coin à miner : `xelis`, `dragonx`, `parano1d`, `blocknet`, `firo`, `kerrigan` | déduit de l'adresse |
+| `--coin <NOM>` | Coin à miner : `xelis`, `dragonx`, `parano1d`, `blocknet`, `firo`, `kerrigan`, `zecnero` | déduit de l'adresse |
 | `--worker <NAME>` | Nom du worker visible sur le pool | `worker1` |
 | `--threads <N>` | Nombre de threads CPU pour le minage | auto (nb cœurs logiques, en priorité arrière-plan pour Xelis ; Blocknet : cœurs physiques +1 SMT, borné par la RAM ; Kerrigan CPU-seul : cœurs physiques, 4 GiB réservés à l'OS ; Kerrigan `--gpu` : ~1/8 des cœurs) |
 | `--gpu` | Ajoute le GPU OpenCL au CPU (hybride) ; le CPU continue par défaut | désactivé |
@@ -236,7 +255,7 @@ Définit un nom de worker personnalisé pour identifier votre rig sur le pool.
 | `--dev-fee <PERCENT>` | Pourcentage de la dev tax (minage pour le développeur) | `1.0` |
 | `--user-agent <NAME>` | User-agent du mineur (certains pools exigent un nom whitelisté, ex : `rigel/1.4.5` pour GrandPool) | `HashPulse/2.0.0` |
 | `--password <PASS>` | Mot de passe Stratum, transmis tel quel (utilisé par les multipools) ; les pools Kerrigan listés acceptent n'importe lequel | `x` |
-| `--randomx-mode <M>` | DragonX : `light` (défaut, 256 MiB) ou `fast` (dataset de 2,3 GiB, ~6x le débit ; repli en `light` si la RAM libre ne suffit pas) | `light` |
+| `--randomx-mode <M>` | DragonX et Zecnero : `light` (défaut, 256 MiB) ou `fast` (dataset de 2,3 GiB, ~6x le débit ; repli en `light` si la RAM libre ne suffit pas) | `light` |
 | `--no-ssl-verify` | Accepte n'importe quel certificat TLS (pools Parano1d auto-signés, ex : LPRoute) | vérification activée |
 | `--api-token <HEX>` | Jeton de l'API HTTP du core Blocknet | lu dans `api.cookie` |
 | `--api-cookie <CHEMIN>` | Fichier `api.cookie` du core, si le nœud n'est pas à l'emplacement par défaut | répertoire du nœud |
@@ -416,6 +435,70 @@ peut pas imposer sa difficulté : `mining.suggest_difficulty` est refusé par Po
 (« Unsupported request ») et silencieusement ignoré par Rplant, qui répond 332 dans les deux sens
 de l'échange (sondes jouées le 2026-11-22).
 
+### Zecnero (RandomX, sel Zecnero)
+
+| Pool | Usage | URL Stratum |
+|------|-------|-------------|
+| Zecnero officiel | TLS, certificat auto-signé épinglé | `stratum+ssl://stratum.zecnero.org:3334` |
+| Zecnero officiel | sans TLS | `stratum+tcp://stratum.zecnero.org:3333` |
+| `zecnero-bridge` local | solo, tenu à côté de `zecnerod` | `stratum+tcp://127.0.0.1:3333` |
+
+```powershell
+HashPulse.exe --coin zecnero --pool stratum+ssl://stratum.zecnero.org:3334 --address VOTRE_ADRESSE_ZECNERO --worker rig_01
+```
+
+**Un seul écart avec RandomX d'amont : le sel.** Zecnero garde les cinq macros de configuration
+de Monero (`PROGRAM_SIZE` 256, 3 itérations Argon2, 8 programmes chaînés de 2048 itérations) et ne
+change que la chaîne Argon2d qui initialise le cache : `ZecneroRX\x01` au lieu de `RandomX\x03`.
+C'est trop peu pour un fork et trop pour un argument de runtime : une `randomx_cache` portant le sel
+d'un autre coin produit des hashs cohérents, un hashrate mesurable et des parts qu'aucun nœud
+n'accepte. HashPulse compile donc l'arbre C deux fois dans le même exécutable — seconde archive
+préfixée `zcrx_`, 168 symboles renommés, sel imposé à la compilation — et la porte est bit-exact :
+17/17 vecteurs `randomx-vectors` de `rx/zecnero`, modes JIT et interprété
+(`randomx-sys/tests/zecnero_vectors.rs`). La géométrie mémoire en découle, identique à DragonX :
+256 MiB de cache partagés par époque, ~2 MiB de scratchpad par thread, dataset de 2,3 GiB avec
+`--randomx-mode fast` et son repli en mode léger si la RAM libre ne couvre pas 2,6 GiB. Les threads
+tournent en priorité arrière-plan.
+
+**Le contrat stratum est celui du pont de référence** (`zecnero-bridge`, MIT) :
+`login{login,pass,agent,rigid,algo}` répond `{id,job,status,extensions}`, puis
+`job{job_id,algo,blob,target,seed_hash,height}` et
+`submit{id,job_id,nonce,result,algo}`. Le blob fait exactement 140 octets — le POW input du bloc,
+pas l'en-tête de 141 — et se partage entre le pool, qui tient les 108 premiers dont les 28
+d'`extraNonce`, et le mineur, qui tient les 4 du nonce : un `submit` portant 32 octets de nonce
+comme sur Monero et DragonX est une `Malformed share`. Le `result` est le digest dans son ordre
+naturel, non inversé.
+
+La `target` d'un job n'est pas une cible 256 bits : ce sont les 8 octets de poids fort écrits en
+little-endian. Le pont juge la part sur les 256 bits complets, inclusivement
+(`U256::from_little_endian(digest) <= share_target`) ; HashPulse filtre sur la forme tronquée,
+strictement. Le filtre est conservateur — aucune part hors cible n'est soumise, la seule perte
+possible est un digest exactement égal à la cible, soit ~1 chance sur 2⁶⁴ — et le pont recompare le
+digest complet de toute façon.
+
+Le pont ferme une connexion dont le mineur n'a rien envoyé pendant 300 s, et les jobs qu'il pousse
+ne comptent pas : une chaîne à ~75 s par bloc peut laisser la liaison muette des minutes entières.
+Le mineur envoie donc un keepalive identifié au bout de 60 s de silence, la pool n'y répondant que
+si la requête porte un `id` numérique.
+
+`stratum.zecnero.org:3334` sert un certificat auto-signé (CA:TRUE, ECDSA P-256, sans chaîne d'AC),
+que les racines webpki refusent. Son empreinte SHA-256 publiée par le projet (`7b900823…`) est
+ancrée comme racine supplémentaire : la vérification reste active — nom d'hôte, fenêtre de
+validité, signature du handshake — au lieu de basculer sur `--no-ssl-verify`, qui serait du TLS sans
+authentification. Une rotation du certificat échoue bruyamment plutôt que de dé-authentifier la
+session en silence.
+
+**`rx/zecnero2` est refusé nommément.** C'est le RandomX v2 de la version à venir du pont — 384
+instructions, tweaks, et un `commitment` BLAKE2b par part — pas ce que paie le pool officiel
+aujourd'hui. Miner cet algorithme avec ce build produirait des parts invalides, donc le job est
+rejeté à la lecture avec l'explication plutôt que accepté silencieusement.
+
+L'adresse est une adresse unifiée bech32m (ZIP-350, HRP `nu`) : HashPulse contrôle l'alphabet, le
+séparateur et le polymod, et refuse par leur nom les deux formes qu'un opérateur colle par erreur —
+`N1…`, la clé transparente de minage que le pool ne paie pas, et `nutest1…`, dont les coins n'ont
+aucune valeur ici. Une erreur de recopie d'un caractère est attrapée au checksum avant la
+connexion. Le mot de passe est ignoré par le pont (`x`).
+
 ---
 
 ## 5. Dev Tax (taxe de développement)
@@ -505,8 +588,13 @@ Au démarrage, HashPulse détecte et liste tous les GPU OpenCL disponibles avec 
 
 | Binaire | Identité | `file` | `ldd` | `grep -ac OpenCL` |
 |---|---|---|---|---|
-| `HashPulse-linux-x86_64` | 5 048 728 o, sha256 `c3a1ae0fb367…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
-| `HashPulse-linux-x86_64-gpu` | 5 705 408 o, sha256 `3500a3d977f6…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
+| `HashPulse-linux-x86_64` | 5 247 720 o, sha256 `a021498d679c…` | ELF 64-bit LSB executable, **statically linked**, stripped | `not a dynamic executable` | 2 |
+| `HashPulse-linux-x86_64-gpu` | 5 924 912 o, sha256 `9d955dc67d2a…` | ELF 64-bit LSB **pie** executable, dynamically linked, interpreter `/lib64/ld-linux-x86-64.so.2`, for GNU/Linux 2.0.0 | `libOpenCL.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2` | 22 |
+
+Les deux portent le moteur Zecnero : `grep -ac 'rx/zecnero'` = 5 et `stratum.zecnero.org` = 4 sur
+chacun, la cible musl étant statique donc sans aucune dépendance nouvelle. Le lien ELF exige que la
+copie Zecnero de RandomX renomme aussi `cpuid` — sous MSVC c'est une macro, sous Linux une fonction
+définie par les deux archives (voir `randomx-sys/build.rs`).
 
 `grep -ac OpenCL` compte des lignes, pas des occurrences : les 2 du binaire CPU sont les littéraux
 de la bannière hybride Blocknet (« OpenCL lanes »), pas du code GPU — `ldd` n'y liste aucune
@@ -554,7 +642,7 @@ proprement les threads et rend la main. C'est ce que font les harnais de preuve 
 
 <div align="center">
 
-**HashPulse v2.0.0** — Mineur Xelis, DragonX, Parano1d, Blocknet, Firo et Kerrigan avec support CPU & GPU OpenCL
+**HashPulse v2.0.0** — Mineur Xelis, DragonX, Parano1d, Blocknet, Firo, Kerrigan et Zecnero avec support CPU & GPU OpenCL
 
 XelisHash V3 · Dev Tax configurable · Solo & Pool Mining
 
