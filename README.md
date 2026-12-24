@@ -147,9 +147,10 @@ HashPulse.exe --coin zecnero --pool stratum+ssl://stratum.zecnero.org:3334 --add
 Zecnero est un RandomX v1 d'amont dont le seul écart est le sel Argon2d qui initialise le
 cache : la géométrie mémoire est donc celle de DragonX — 256 MiB de cache partagé par époque
 et ~2 MiB par thread en mode léger, plus le dataset de 2,3 GiB du mode fast, **qui est le
-défaut ici** : mesuré sur la machine de référence (8 cœurs / 16 threads, JIT, grandes pages),
-4 threads passent de ~300 H/s en léger à ~2 900 H/s en fast et 16 threads de ~760 à ~4 570 H/s.
-`--randomx-mode light` revient au cache seul, et le repli en mode léger reste automatique si la
+défaut ici** : mesuré sur la machine de référence (8 cœurs / 16 threads, JIT, grandes pages) et **sur
+l'exécutable livré lui-même**, 4 threads passent de ~300 H/s en léger à ~2 900 H/s en fast et le défaut de
+16 threads rend **~5 820 H/s** en fast ; `--threads 8` seul retombe à ~4 490, `--threads 8 --pin-cores`
+remonte à **~5 120** en rendant huit processeurs logiques au bureau. `--randomx-mode light` revient au cache seul, et le repli en mode léger reste automatique si la
 RAM libre ne couvre pas 2,6 GiB. Le port TLS 3334 sert un
 certificat auto-signé dont le DER publié est intégré au mineur et comparé octet à octet au certificat
 présenté, donc la vérification
@@ -254,6 +255,8 @@ Définit un nom de worker personnalisé pour identifier votre rig sur le pool.
 | `--threads <N>` | Nombre de threads CPU pour le minage | auto (nb cœurs logiques, en priorité arrière-plan pour Xelis ; Blocknet : cœurs physiques +1 SMT, borné par la RAM ; Kerrigan CPU-seul : cœurs physiques, 4 GiB réservés à l'OS ; Kerrigan `--gpu` : ~1/8 des cœurs) |
 | `--gpu` | Ajoute le GPU OpenCL au CPU (hybride) ; le CPU continue par défaut | désactivé |
 | `--no-cpu` | Éteint le minage CPU (seul mode « GPU seul ») | CPU actif |
+| `--pin-cores` | Zecnero : un cœur physique par worker, frères SMT en dernier. **+14,1 % mesurés à `--threads 8` sur l'exécutable livré** (la sonde sur le binaire candidat donnait +12,7 %, chiffre que porte encore l'aide `--help`), sans effet au défaut de 16 threads | désactivé |
+| `--foreground` | Ne baisse pas les threads de minage en priorité arrière-plan : le mineur passe devant le bureau, et rapporte 1,4 % à 4,6 % de débit selon le nombre de threads | priorité arrière-plan |
 | `--gpu-ids <IDS>` | IDs des GPU à utiliser (séparés par virgule) | `0` |
 | `--gpu-intensity <N>` | Work-items par GPU (~531 KB VRAM chacun). Plus = plus de hashrate | auto : plafond d'allocation unique − 1 work-group (2880 sur GTX 1060 6 Go) |
 | `--dev-fee <PERCENT>` | Pourcentage de la dev tax (minage pour le développeur) | `1.0` |
@@ -464,8 +467,23 @@ publés de `vectors-v2.json`, digests et engagements (`randomx-sys/tests/zecnero
 JIT et interprété. La géométrie mémoire en découle, identique à DragonX :
 256 MiB de cache partagés par époque, ~2 MiB de scratchpad par thread, et le dataset de 2,3 GiB du
 mode fast, défaut de Zecnero, dont le repli en mode léger si la RAM libre ne couvre pas 2,6 GiB.
-Les threads tournent en priorité arrière-plan : mesuré, cela coûte ~6 % de débit en fast et un écart
-non reproductible en léger (−7 % puis −0,6 % sur deux passes). `RANDOMX_FLAG_V2` ne change que le programme exécuté par la VM, pas
+Les threads tournent en **priorité arrière-plan**, et ce qu'elle coûte dépend du nombre de threads et
+du brochage, mesuré sur le pool officiel en rondes de 150 s (`proofs/zecnero/RECERT.md`, treize rondes
+sur le binaire candidat) : −4,6 % à 8 threads non brochés (4 857 → 4 632 H/s), −1,4 % à 16 (5 727 → 5 649),
+et rien de reproductible une fois les workers brochés par cœur (5 218 → 5 223). Le « ~6 % » écrit ici
+auparavant venait du banc et n'a jamais été reproduit en session.
+
+**`--pin-cores` colle chaque worker Zecnero sur un cœur physique distinct**, les frères SMT venant en
+dernier : Windows numérote les frères côte à côte, donc brocher les threads 0..7 remplit quatre cœurs et
+laisse les quatre autres vides, et **coûte 27 %**. Un worker par cœur au lieu de quatre rapporte
+**+14,1 %** à 8 threads en priorité arrière-plan sur l'exécutable livré (4 487 → 5 121 H/s, deux rondes
+chacune, écarts internes 0,09 % et 0,28 %), et **+7,4 %** au premier plan. À 16 threads le drapeau ne
+change rien (−1,9 %, dans le bruit des rondes) : il n'y a plus de cœur libre à récupérer. D'où la
+combinaison qui garde la machine utilisable : **`--threads 8 --pin-cores` = 5 121 H/s pour 8 threads,
+contre 5 824 H/s au défaut de 16** mesurés sur les mêmes octets — 12 % de débit en moins, huit
+processeurs logiques rendus au bureau. `--foreground` inverse la priorité. Mesures sur un Ryzen 7 5700X
+(8 cœurs / 16 threads, DDR4 double canal) ; le brochage n'est pas éprouvé sur les CPU à cœurs hybrides
+(P + E), où l'ordre que rend l'OS peut coller des workers sur les petits cœurs. `RANDOMX_FLAG_V2` ne change que le programme exécuté par la VM, pas
 l'Argon2 qui construit le cache : **une seule table de clés sert les deux algorithmes**, et offrir les
 deux au pool ne coûte ni mémoire ni temps d'époque.
 
